@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { pathToFileURL } from 'node:url';
 
 const documentText = [
   '关于测试工作的通知。',
@@ -11,7 +12,8 @@ const documentText = [
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('shihua_doc_formatter_visited', 'true'));
-  await page.goto('/');
+  const standalone = process.env.SHIHUA_E2E_HTML;
+  await page.goto(standalone ? pathToFileURL(standalone).href : '/');
 });
 
 test('processes, previews and exports a document fully offline', async ({ page }) => {

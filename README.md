@@ -59,6 +59,8 @@
 
 ## 🚀 快速启动
 
+从 [GitHub Releases](https://github.com/Superhedgehoger/shihuaGW/releases/latest) 下载预构建版本。免安装 ZIP 解压后，Windows 双击 `start.bat`，macOS 双击 `start-macos.command`。单文件 Web 版直接用浏览器打开 HTML。两种下载均可离线使用。
+
 ### 准备环境
 - Node.js (建议 v18.0.0 或更高版本，本测试在 v24.14.1 下通过)
 - npm (v9.0.0 或更高版本)
@@ -84,6 +86,8 @@ npm run dev
 npm run build
 ```
 编译好的静态文件将被存放在 `dist/` 目录下，您可以将其部署在任何内网 Web 服务器或静态文件服务器上。
+
+发布 GitHub Release 后，GitHub Actions 会自动生成 ZIP 和单文件 HTML，并上传到对应的 Release。本地可运行 `npm run release:package`，附件生成在 `release-dist/`。
 
 ### 质量验证
 

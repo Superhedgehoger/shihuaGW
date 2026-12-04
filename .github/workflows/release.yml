@@ -1,0 +1,39 @@
+name: Release packages
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run release:package
+      - run: npx playwright install --with-deps chromium
+      - name: Test standalone HTML
+        run: SHIHUA_E2E_HTML="release-dist/shihuaGW-Web-${RELEASE_TAG}-standalone.html" npx playwright test
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing_assets=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
+          for asset in "release-dist/shihuaGW-Web-${RELEASE_TAG}-portable.zip" "release-dist/shihuaGW-Web-${RELEASE_TAG}-standalone.html"; do
+            if ! grep -Fxq -- "${asset##*/}" <<< "$existing_assets"; then
+              gh release upload "$RELEASE_TAG" "$asset"
+            fi
+          done
