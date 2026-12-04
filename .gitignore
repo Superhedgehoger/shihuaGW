@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 dist-cli
+dist-standalone
+release-dist
 *.local
 test-results
 playwright-report

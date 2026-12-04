@@ -52,6 +52,8 @@ By shifting all VBA layout logic directly to the front-end browser sandbox, this
 
 ## 🚀 Quick Start
 
+Download a prebuilt version from [GitHub Releases](https://github.com/Superhedgehoger/shihuaGW/releases/latest). Extract the portable ZIP and double-click `start.bat` on Windows or `start-macos.command` on macOS. Open the standalone HTML directly in your browser. Both downloads work offline.
+
 ### Prerequisites
 - Node.js (v18.0.0 or higher recommended, tested on v24.14.1)
 - npm (v9.0.0 or higher)

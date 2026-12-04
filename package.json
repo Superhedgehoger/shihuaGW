@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "build:core": "vite build --config vite.cli.config.ts",
+    "release:package": "tsc && vite build --mode standalone && node scripts/package-release.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run tests/unit",
@@ -22,6 +23,7 @@
     "playwright": "^1.60.0",
     "typescript": "~6.0.2",
     "vite": "^8.0.4",
+    "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^4.1.7"
   },
   "dependencies": {

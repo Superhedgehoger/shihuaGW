@@ -591,9 +591,8 @@ export async function exportDocx(
     }
   }
 
-  // A custom/standalone template explicitly configured with `none` must not
-  // silently fetch a GB template. Generate locally when no valid upload exists.
-  if (templateConfig.wordTemplatePreset === 'none') {
+  // Local HTML files have no server-side template directory.
+  if (templateConfig.wordTemplatePreset === 'none' || globalThis.location?.protocol === 'file:') {
     return buildDocxFromScratch(exportStructure, templateConfig);
   }
 
