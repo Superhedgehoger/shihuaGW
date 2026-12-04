@@ -10,15 +10,18 @@ if (process.env.RELEASE_TAG && process.env.RELEASE_TAG !== tag) {
 }
 
 const dist = new URL('dist-standalone/', root);
-const files = await readdir(dist);
-if (files.length !== 1 || files[0] !== 'index.html') {
-  throw new Error(`单文件构建应仅生成 index.html，实际产物：${files.join(', ')}`);
+const files = (await readdir(dist)).sort();
+if (files.join(', ') !== 'index.html, third-party-licenses.md') {
+  throw new Error(`单文件构建仅允许 HTML 和许可证文件，实际产物：${files.join(', ')}`);
 }
 
-const html = await readFile(new URL('index.html', dist));
+const license = await readFile(new URL('LICENSE', root), 'utf8');
+const dependencies = await readFile(new URL('third-party-licenses.md', dist), 'utf8');
+const notices = `${license.trim()}\n\n${dependencies.trim()}`.replaceAll('-->', '--&gt;');
+const html = await readFile(new URL('index.html', dist), 'utf8') + `\n<!--\n${notices}\n-->\n`;
 const zip = new PizZip();
 zip.file('shihuaGW.html', html);
-zip.file('LICENSE', await readFile(new URL('LICENSE', root)));
+zip.file('LICENSE', license);
 
 for (const name of ['README.txt', 'start.bat', 'start-macos.command']) {
   const contents = await readFile(new URL(`scripts/release/${name}`, root), 'utf8');

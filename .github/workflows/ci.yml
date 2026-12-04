@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   test-and-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,4 +25,6 @@ jobs:
       - run: npx playwright test
       - run: npm run release:package
       - name: Test standalone HTML
-        run: SHIHUA_E2E_HTML=dist-standalone/index.html npx playwright test
+        run: |
+          standalone=(release-dist/*-standalone.html)
+          SHIHUA_E2E_HTML="${standalone[0]}" npx playwright test

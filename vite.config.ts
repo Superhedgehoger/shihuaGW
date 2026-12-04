@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => ({
     outDir: 'dist-standalone',
     copyPublicDir: false,
     modulePreload: false,
+    license: { fileName: 'third-party-licenses.md' },
   } : undefined,
   assetsInclude: ['**/*.docx'],
 }));
