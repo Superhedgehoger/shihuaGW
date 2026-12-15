@@ -1,129 +1,69 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { TemplateConfig, TemplateStore } from '../types/template';
-import { BUILTIN_TEMPLATES, DEFAULT_TEMPLATE_ID } from '../constants/defaultTemplates';
-import { mergeLegacyTemplates, readLegacyTemplates } from '../core/templateMigration';
-import { getBrowserValue, setBrowserValue } from '../core/browserStorage';
+import { DEFAULT_TEMPLATE_ID } from '../constants/defaultTemplates';
+import { readLegacyTemplates } from '../core/templateMigration';
+import { createEmptyTemplateStore, loadTemplateStore, updateTemplateStore } from '../core/templateStorage';
 
-const STORAGE_KEY = 'shihua_template_store';
-const LEGACY_STORAGE_KEY = 'customTemplates';
-const LEGACY_MIGRATION_KEY = 'shihua_legacy_templates_migrated_v1';
+type StoreUpdate = (current: TemplateStore) => TemplateStore;
 
-/**
- * 同步读取旧存储作为首屏快照；异步 IndexedDB 数据会在 Hook 挂载后覆盖。
- */
-function loadLocalSnapshot(): TemplateStore {
-  let loaded: TemplateStore = {
-    builtin: BUILTIN_TEMPLATES,
-    user: {},
-    activeTemplateId: DEFAULT_TEMPLATE_ID,
-  };
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const saved = JSON.parse(raw) as Partial<TemplateStore>;
-      loaded = {
-        builtin: BUILTIN_TEMPLATES,
-        user: saved.user ?? {},
-        activeTemplateId: saved.activeTemplateId ?? DEFAULT_TEMPLATE_ID,
-      };
-    }
-  } catch {
-    // 读取失败时使用默认值
-  }
-  return loaded;
-}
-
-async function loadStore(): Promise<TemplateStore> {
-  let loaded = loadLocalSnapshot();
-  try {
-    const raw = await getBrowserValue(STORAGE_KEY);
-    if (raw) {
-      const saved = JSON.parse(raw) as Partial<TemplateStore>;
-      loaded = {
-        builtin: BUILTIN_TEMPLATES,
-        user: saved.user ?? {},
-        activeTemplateId: saved.activeTemplateId ?? DEFAULT_TEMPLATE_ID,
-      };
-    }
-  } catch {
-    // The synchronous legacy snapshot remains usable.
-  }
-
-  // Keep the old key untouched as a backup and migrate it once into IndexedDB.
-  try {
-    const local = globalThis.localStorage;
-    if (local.getItem(LEGACY_MIGRATION_KEY) !== '1') {
-      const legacyRaw = local.getItem(LEGACY_STORAGE_KEY);
-      if (legacyRaw) {
-        const merged = mergeLegacyTemplates(loaded.user, JSON.parse(legacyRaw), generateId);
-        loaded = { ...loaded, user: merged.user };
-      }
-      await saveStore(loaded);
-      local.setItem(LEGACY_MIGRATION_KEY, '1');
-    }
-  } catch {
-    // Keep the loaded snapshot usable if legacy storage is unavailable or invalid.
-  }
-  return loaded;
-}
-
-async function saveStore(store: TemplateStore): Promise<void> {
-  // NOTE: 只持久化 user 区和 activeTemplateId，builtin 始终从代码读取
-  await setBrowserValue(
-    STORAGE_KEY,
-    JSON.stringify({ user: store.user, activeTemplateId: store.activeTemplateId })
-  );
-}
-
-/** 生成 UUID v4 简化版 */
 function generateId(): string {
   return 'tmpl_' + Math.random().toString(36).slice(2, 11) + '_' + Date.now().toString(36);
 }
 
-/**
- * 模板仓库 Hook
- * 提供增删改查、激活管理、导入/导出能力
- */
 export function useTemplateStoreState() {
-  const [store, setStore] = useState<TemplateStore>(loadLocalSnapshot);
-  const [isHydrated, setIsHydrated] = useState(false);
+  const [store, setStore] = useState<TemplateStore>(createEmptyTemplateStore);
+  const [storageError, setStorageError] = useState<string | null>(null);
   const hydratedRef = useRef(false);
-  const pendingUpdatesRef = useRef<Array<(current: TemplateStore) => TemplateStore>>([]);
-  const updateStore = useCallback((update: (current: TemplateStore) => TemplateStore) => {
-    if (!hydratedRef.current) pendingUpdatesRef.current.push(update);
-    setStore(update);
+  const pendingUpdatesRef = useRef<StoreUpdate[]>([]);
+  const revisionRef = useRef(0);
+  const savingRef = useRef(false);
+  const loadPromiseRef = useRef<Promise<TemplateStore> | null>(null);
+
+  const flushUpdates = useCallback(async () => {
+    if (!hydratedRef.current || savingRef.current) return;
+    savingRef.current = true;
+    try {
+      while (pendingUpdatesRef.current.length > 0) {
+        const updates = pendingUpdatesRef.current.splice(0);
+        const revision = revisionRef.current;
+        try {
+          const saved = await updateTemplateStore(current => updates.reduce((next, update) => update(next), current));
+          if (revisionRef.current === revision) setStore(saved);
+          setStorageError(null);
+        } catch (error) {
+          pendingUpdatesRef.current.unshift(...updates);
+          setStorageError('模板保存失败，本次修改尚未持久化。' + (error instanceof Error ? error.message : String(error)));
+          break;
+        }
+      }
+    } finally {
+      savingRef.current = false;
+    }
   }, []);
+
+  const updateStore = useCallback((update: StoreUpdate) => {
+    revisionRef.current++;
+    pendingUpdatesRef.current.push(update);
+    setStore(update);
+    void flushUpdates();
+  }, [flushUpdates]);
 
   useEffect(() => {
     let cancelled = false;
-    void loadStore().then(loaded => {
-      if (!cancelled) {
-        const pendingUpdates = pendingUpdatesRef.current;
-        pendingUpdatesRef.current = [];
-        hydratedRef.current = true;
-        setStore(current => pendingUpdates.reduce((next, update) => update(next), loaded));
-        setIsHydrated(true);
-      }
+    loadPromiseRef.current ??= loadTemplateStore(generateId);
+    void loadPromiseRef.current.then(loaded => {
+      if (cancelled) return;
+      hydratedRef.current = true;
+      const pending = [...pendingUpdatesRef.current];
+      setStore(pending.reduce((next, update) => update(next), loaded));
+      void flushUpdates();
     }).catch(error => {
-      if (!cancelled) {
-        console.error('模板数据读取失败', error);
-        const pendingUpdates = pendingUpdatesRef.current;
-        pendingUpdatesRef.current = [];
-        hydratedRef.current = true;
-        setStore(current => pendingUpdates.reduce((next, update) => update(next), current));
-        setIsHydrated(true);
-      }
+      if (cancelled) return;
+      hydratedRef.current = true;
+      setStorageError('模板读取失败。' + (error instanceof Error ? error.message : String(error)));
     });
     return () => { cancelled = true; };
-  }, []);
-
-  // 状态变更时自动持久化
-  useEffect(() => {
-    if (!isHydrated) return;
-    void saveStore(store).catch(error => {
-      console.error('模板本地保存失败', error);
-    });
-  }, [store, isHydrated]);
+  }, [flushUpdates]);
 
   /** 获取所有模板（内置 + 用户自定义），按内置优先排列 */
   const getAllTemplates = useCallback((): TemplateConfig[] => {
@@ -266,6 +206,7 @@ export function useTemplateStoreState() {
 
   return {
     store,
+    storageError,
     getAllTemplates,
     getTemplateById,
     getActiveTemplate,

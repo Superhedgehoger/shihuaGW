@@ -110,6 +110,10 @@ node dist-cli/shihua-core.mjs --help
 命令行工具可读取 UTF-8 的 TXT、Markdown 和 DOCX 文件，在本机输出诊断 JSON 或格式化 DOCX。输入和输出都保留在本地。
 
 ```bash
+node dist-cli/shihua-core.mjs --input ./notice.txt --doc-type 通知 --standard gb
+```
+
+```bash
 node dist-cli/shihua-core.mjs \
   --input ./notice.docx \
   --doc-type 通知 \
@@ -120,6 +124,8 @@ node dist-cli/shihua-core.mjs \
 ```
 
 `metadata.json` 使用 `MetadataForm` 字段名，字段值为字符串。可选字段包括 `fileNumber`、`salutation`、`signoffOrg`、`signoffDate`、`cc`、`meetingNumber`、`drafter`、`dept`、`phone`、`deptReviewer`、`officeReviewer` 和 `approver`。省略 `--output-json` 时，JSON 写入标准输出。`--doc-type` 默认 `报告`，`--mode` 默认 `full`，`--standard` 默认 `qsh`。成功退出码为 `0`，参数、输入文件或导出失败时退出码为 `1`，错误信息写入标准错误。`--help` 显示完整参数说明。
+
+JSON 输出包含 `structure`、`metadata`、`diagnosticReport`、`validationResults` 和 `fontReport`。诊断发现格式问题时仍完成处理并返回退出码 `0`，自动化调用方可检查诊断结果来决定后续操作。
 
 ---
 

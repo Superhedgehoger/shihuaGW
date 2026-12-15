@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getBrowserValue, setBrowserValue, updateBrowserValue } from '../../src/core/browserStorage';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { QSH_TEMPLATE } from '../../src/constants/defaultTemplates';
+import { loadTemplateStore, updateTemplateStore } from '../../src/core/templateStorage';
+import { getBrowserValue, setBrowserValue, updateBrowserValue, removeBrowserValue } from '../../src/core/browserStorage';
 
 class MemoryStorage implements Storage {
   private values = new Map<string, string>();
@@ -67,7 +69,7 @@ describe('browser storage', () => {
   it('promotes a pending localStorage write when IndexedDB returns', async () => {
     Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
     await setBrowserValue('offline', 'saved locally');
-    expect(localStorageMock.getItem('shihua_pending:offline')).toBe(JSON.stringify({ value: 'saved locally' }));
+    expect(localStorageMock.getItem('shihua_pending:offline')).toBe(JSON.stringify({ value: 'saved locally', baseValue: null }));
 
     Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: indexedDbFactory });
     expect(await getBrowserValue('offline')).toBe('saved locally');
@@ -116,4 +118,73 @@ describe('browser storage', () => {
     await expect(getBrowserValue('broken')).rejects.toThrow('本地待保存数据格式损坏');
     expect(localStorageMock.getItem('shihua_pending:broken')).toBe('{');
   });
+  it('serializes transactions from independent module instances', async () => {
+    await setBrowserValue('tabs', '0');
+    vi.resetModules();
+    const otherTab = await import('../../src/core/browserStorage');
+    await Promise.all(Array.from({ length: 30 }, (_, index) =>
+      (index % 2 ? updateBrowserValue : otherTab.updateBrowserValue)('tabs', current => String(Number(current) + 1))
+    ));
+    expect(await getBrowserValue('tabs')).toBe('30');
+  });
+
+  it('preserves both records when a fallback write conflicts with a newer database value', async () => {
+    await setBrowserValue('conflict', 'existing');
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+    await updateBrowserValue('conflict', () => 'pending');
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: indexedDbFactory });
+    await expect(getBrowserValue('conflict')).rejects.toThrow('存在冲突');
+    expect(localStorageMock.getItem('shihua_pending:conflict')).toContain('pending');
+    localStorageMock.removeItem('shihua_pending:conflict');
+    expect(await getBrowserValue('conflict')).toBe('existing');
+  });
+
+  it('keeps a delete tombstone until IndexedDB recovers', async () => {
+    await setBrowserValue('deleted', 'old data');
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+    await removeBrowserValue('deleted');
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: indexedDbFactory });
+    expect(await getBrowserValue('deleted')).toBeNull();
+    expect(localStorageMock.getItem('shihua_pending:deleted')).toBeNull();
+  });
+
+  it('reports a quota failure when both storage backends reject a write', async () => {
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined });
+    const write = vi.spyOn(localStorageMock, 'setItem').mockImplementation(() => {
+      throw new DOMException('No space', 'QuotaExceededError');
+    });
+    try {
+      await expect(setBrowserValue('full', 'data')).rejects.toThrow('No space');
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('merges concurrent template mutations without replacing the other tab', async () => {
+    await Promise.all(['one', 'two'].map(id => updateTemplateStore(current => ({
+      ...current,
+      user: { ...current.user, [id]: { ...QSH_TEMPLATE, id, name: id, isBuiltin: false } },
+    }))));
+    const loaded = await loadTemplateStore(() => 'unused');
+    expect(Object.keys(loaded.user).sort()).toEqual(['one', 'two']);
+  });
+
+  it('preserves malformed template data when loading or modifying it', async () => {
+    await setBrowserValue('shihua_template_store', '{');
+    await expect(loadTemplateStore(() => 'unused')).rejects.toThrow('本地模板数据格式损坏');
+    await expect(updateTemplateStore(current => current)).rejects.toThrow('本地模板数据格式损坏');
+    expect(await getBrowserValue('shihua_template_store')).toBe('{');
+  });
+
+  it('repeats an interrupted legacy migration without duplicating templates', async () => {
+    const source = JSON.stringify([{ name: '旧版示例', standard: 'qsh', styles: {} }]);
+    localStorageMock.setItem('customTemplates', source);
+    let sequence = 0;
+    await loadTemplateStore(() => 'migrated-' + ++sequence);
+    localStorageMock.removeItem('shihua_legacy_templates_migrated_v1');
+    const loaded = await loadTemplateStore(() => 'migrated-' + ++sequence);
+    expect(Object.values(loaded.user).map(template => template.name)).toEqual(['旧版示例']);
+    expect(localStorageMock.getItem('customTemplates')).toBe(source);
+  });
+
 });

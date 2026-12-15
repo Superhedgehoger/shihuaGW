@@ -143,6 +143,7 @@ async function updateIndexedDb(
 
 interface PendingValue {
   value: string | null;
+  baseValue?: string | null;
 }
 
 function readPendingValue(local: Storage | undefined, key: string): PendingValue | null {
@@ -165,7 +166,17 @@ function readPendingValue(local: Storage | undefined, key: string): PendingValue
     !('value' in parsed) || (parsed.value !== null && typeof parsed.value !== 'string')) {
     throw new Error('本地待保存数据格式无效，已保留原始数据');
   }
-  return { value: parsed.value };
+  if ('baseValue' in parsed && parsed.baseValue !== null && typeof parsed.baseValue !== 'string') {
+    throw new Error('本地待保存数据格式无效，已保留原始数据');
+  }
+  return parsed as PendingValue;
+}
+
+function reconcilePendingValue(pending: PendingValue, current: string | null): string | null {
+  if ('baseValue' in pending && current !== pending.baseValue && current !== pending.value) {
+    throw new Error('本地暂存数据与数据库中的更新存在冲突，已保留两份原始数据');
+  }
+  return pending.value;
 }
 
 function readLegacyValue(local: Storage | undefined, key: string): string | null {
@@ -195,10 +206,11 @@ export async function getBrowserValue(key: string): Promise<string | null> {
 
     if (pending) {
       try {
-        const value = await updateIndexedDb(key, () => pending.value);
+        const value = await updateIndexedDb(key, current => reconcilePendingValue(pending, current));
         clearLocalValues(local, key);
         return value;
-      } catch {
+      } catch (error) {
+        if (error instanceof UpdateCallbackError) throw error.originalError;
         return pending.value;
       }
     }
@@ -232,10 +244,12 @@ export async function updateBrowserValue(
     const pending = readPendingValue(local, key);
     const legacy = readLegacyValue(local, key);
     const currentFallback = pending ? pending.value : legacy;
+    let baseValue: string | null = pending && 'baseValue' in pending ? pending.baseValue ?? null : legacy;
 
     try {
       const updated = await updateIndexedDb(key, current => {
-        const source = pending ? pending.value : current ?? legacy;
+        baseValue = current;
+        const source = pending ? reconcilePendingValue(pending, current) : current ?? legacy;
         return update(source);
       });
       clearLocalValues(local, key);
@@ -257,7 +271,7 @@ export async function updateBrowserValue(
       } else {
         updatedValue = update(currentFallback);
       }
-      local.setItem(`shihua_pending:${key}`, JSON.stringify({ value: updatedValue }));
+      local.setItem(`shihua_pending:${key}`, JSON.stringify({ value: updatedValue, baseValue }));
       return updatedValue;
     }
   });

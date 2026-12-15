@@ -39,6 +39,12 @@ try {
   assert.ok(documentXml?.includes('正文回归内容'), 'DOCX should contain the input body text');
   assert.ok(docx.file('[Content_Types].xml'), 'DOCX should contain its package content types');
 
+  const docxInput = runCli(['--input', docxPath, '--doc-type', '通知']);
+  assert.equal(docxInput.status, 0, docxInput.stderr);
+  const docxResult = JSON.parse(docxInput.stdout);
+  assert.ok(docxResult.structure.body.some(block => block.text.includes('正文回归内容')));
+  assert.equal(docxInput.stderr, '');
+
   const help = runCli(['--help']);
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /Usage: node shihua-core.mjs/);
@@ -50,6 +56,27 @@ try {
   const invalidChoice = runCli(['--input', inputPath, '--standard', 'unsupported']);
   assert.equal(invalidChoice.status, 1);
   assert.match(invalidChoice.stderr, /--standard must be one of/);
+
+  const missingInput = runCli([]);
+  assert.equal(missingInput.status, 1);
+  assert.match(missingInput.stderr, /--input is required/);
+
+  const missingValue = runCli(['--input', inputPath, '--output-docx']);
+  assert.equal(missingValue.status, 1);
+  assert.match(missingValue.stderr, /--output-docx requires a value/);
+
+  const nonexistentInput = runCli(['--input', join(temporaryDirectory, 'missing.txt')]);
+  assert.equal(nonexistentInput.status, 1);
+  assert.match(nonexistentInput.stderr, /ENOENT/);
+
+  await writeFile(metadataPath, JSON.stringify({ salutation: 42 }));
+  const invalidMetadata = runCli(['--input', inputPath, '--metadata', metadataPath]);
+  assert.equal(invalidMetadata.status, 1);
+  assert.match(invalidMetadata.stderr, /Metadata field salutation must be a string/);
+
+  const failedOutput = runCli(['--input', inputPath, '--output-docx', join(temporaryDirectory, 'missing', 'out.docx')]);
+  assert.equal(failedOutput.status, 1);
+  assert.match(failedOutput.stderr, /ENOENT/);
 
   process.stdout.write('CLI contract checks passed\n');
 } finally {

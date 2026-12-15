@@ -11,6 +11,8 @@ permissions:
 jobs:
   test-and-build:
     runs-on: ubuntu-24.04
+    outputs:
+      release-tag: ${{ steps.release-version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,11 +22,27 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:cli
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
       - run: npm run release:package
-      - name: Test standalone HTML
-        run: |
-          standalone=(release-dist/*-standalone.html)
-          SHIHUA_E2E_HTML="${standalone[0]}" npx playwright test
+      - id: release-version
+        run: echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-package
+          path: release-dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  verify-portable-package:
+    needs: test-and-build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    uses: ./.github/workflows/verify-portable.yml
+    with:
+      runner: ${{ matrix.os }}
+      release-tag: ${{ needs.test-and-build.outputs.release-tag }}

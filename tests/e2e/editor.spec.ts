@@ -69,5 +69,5 @@ test('persists templates and history in IndexedDB across reloads', async ({ page
   await page.getByRole('textbox', { name: /在此粘贴公文文字/ }).fill(documentText);
   await page.getByRole('button', { name: /解析文本内容/ }).click();
   await page.getByRole('button', { name: /历史/ }).click();
-  await expect(page.getByText('关于测试工作的通知', { exact: true })).toBeVisible();
+  await expect(page.locator('.history-item-title', { hasText: '关于测试工作的通知' })).toBeVisible();
 });
