@@ -5,10 +5,13 @@
    配色：深蓝灰主色 + 金色点缀 + 浅灰背景
    ======================================================== */
 :root {
+  color-scheme: light;
   /* 主色 */
   --color-primary: #1a2a4a;
   --color-primary-hover: #243560;
   --color-primary-light: #2a4080;
+  --color-header-start: #1a2a4a;
+  --color-header-end: #2a4080;
   --color-accent: #c8a04a;
   --color-accent-hover: #d4ae5a;
   --color-accent-light: rgba(200, 160, 74, 0.12);
@@ -90,6 +93,44 @@
 
   /* 导航栏高度 */
   --header-height: 60px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-primary: #9ab1f0;
+  --color-primary-hover: #b1c3f5;
+  --color-primary-light: #819ce4;
+  --color-header-start: #18243a;
+  --color-header-end: #273a5d;
+  --color-accent: #e0bd72;
+  --color-accent-hover: #ebcd8d;
+  --color-accent-light: rgba(224, 189, 114, 0.16);
+  --color-bg-app: #11151c;
+  --color-bg-card: #1b222c;
+  --color-bg-sidebar: #171d26;
+  --color-bg-input: #202936;
+  --color-bg-hover: #252f3c;
+  --color-bg-selected: #29374b;
+  --color-border: #303b4a;
+  --color-border-focus: #7798e5;
+  --color-border-strong: #435166;
+  --color-text-primary: #e7ebf2;
+  --color-text-secondary: #b1bbca;
+  --color-text-muted: #8e9bad;
+  --color-text-inverse: #151922;
+  --color-text-accent: #e0bd72;
+  --color-success: #5bc478;
+  --color-success-light: rgba(91, 196, 120, 0.15);
+  --color-warning: #f0c45e;
+  --color-warning-light: rgba(240, 196, 94, 0.15);
+  --color-error: #f07882;
+  --color-error-light: rgba(240, 120, 130, 0.15);
+  --color-info: #72b8ec;
+  --color-info-light: rgba(114, 184, 236, 0.15);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.24);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.42);
 }
 
 /* ======================================================== */
@@ -450,6 +491,17 @@ input, textarea, select {
 .setting-row:hover {
   background: var(--color-bg-hover);
   border-color: var(--color-border-strong);
+}
+
+.setting-toggle {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+}
+
+.setting-toggle:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
 }
 
 .setting-info {

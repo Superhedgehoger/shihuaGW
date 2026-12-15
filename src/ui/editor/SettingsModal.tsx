@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { getSettings, setSetting, AppSettings, exportConfig, importConfig } from '../../core/configManager';
+import type { ThemePreference } from '../../core/theme';
 import type { TemplateConfig } from '../../types/template';
 
 interface SettingsModalProps {
@@ -16,19 +17,25 @@ interface SettingsModalProps {
 export default function SettingsModal({ isOpen, onClose, userTemplates = {}, onImportTemplates }: SettingsModalProps) {
   const [settings, setLocalSettings] = useState<AppSettings>({});
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [settingsStatus, setSettingsStatus] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) {
       setLocalSettings(getSettings());
       setImportStatus(null);
+      setSettingsStatus(null);
     }
   }, [isOpen]);
 
   const handleChange = (key: string, value: any) => {
-    const updated = { ...settings, [key]: value };
-    setLocalSettings(updated);
-    setSetting(key, value);
+    try {
+      setSetting(key, value);
+      setLocalSettings({ ...settings, [key]: value });
+      setSettingsStatus('设置已保存');
+    } catch (err) {
+      setSettingsStatus('设置保存失败：' + (err instanceof Error ? err.message : String(err)));
+    }
   };
 
   const handleExportConfig = () => {
@@ -73,6 +80,7 @@ export default function SettingsModal({ isOpen, onClose, userTemplates = {}, onI
         statusMsg += `\n⚠️ 跳过 ${templateErrors.length} 个无效模板：${templateErrors.join('；')}`;
       }
       setImportStatus(statusMsg);
+      setSettingsStatus(null);
     } catch (err: any) {
       setImportStatus(`❌ 导入失败：${err.message}`);
     } finally {
@@ -106,7 +114,12 @@ export default function SettingsModal({ isOpen, onClose, userTemplates = {}, onI
           <h3 className="settings-group-title">常规设置</h3>
 
           {/* AutoSave Row */}
-          <div className="setting-row" onClick={() => handleChange('autoSave', !isAutoSave)}>
+          <button
+            type="button"
+            className="setting-row setting-toggle"
+            onClick={() => handleChange('autoSave', !isAutoSave)}
+            aria-pressed={isAutoSave}
+          >
             <div className="setting-info">
               <div className="setting-title">自动保存历史记录</div>
               <div className="setting-desc">每次处理文档后，自动留存至历史记录</div>
@@ -120,7 +133,6 @@ export default function SettingsModal({ isOpen, onClose, userTemplates = {}, onI
                 backgroundColor: isAutoSave ? 'var(--color-primary)' : 'var(--color-border-strong)',
                 position: 'relative',
                 transition: 'background-color var(--transition-base)',
-                cursor: 'pointer',
                 flexShrink: 0,
               }}
             >
@@ -138,17 +150,19 @@ export default function SettingsModal({ isOpen, onClose, userTemplates = {}, onI
                 }}
               />
             </div>
-          </div>
+          </button>
 
           {/* Theme Row */}
           <div className="setting-row" style={{ cursor: 'default' }}>
             <div className="setting-info">
-              <div className="setting-title">深色模式</div>
-              <div className="setting-desc">切换界面主题外观（后续支持）</div>
+              <div className="setting-title">界面主题</div>
+              <div className="setting-desc">选择浅色、深色或跟随系统外观</div>
             </div>
             <select
+              id="settings-theme"
+              aria-label="界面主题"
               value={settings.theme || 'system'}
-              onChange={(e) => handleChange('theme', e.target.value)}
+              onChange={(e) => handleChange('theme', e.target.value as ThemePreference)}
               className="input"
               style={{ width: '120px', padding: '5px 10px', fontSize: 'var(--text-sm)' }}
             >
@@ -157,6 +171,11 @@ export default function SettingsModal({ isOpen, onClose, userTemplates = {}, onI
               <option value="dark">深色模式</option>
             </select>
           </div>
+          {settingsStatus && (
+            <div role={settingsStatus.startsWith('设置保存失败') ? 'alert' : 'status'} aria-live={settingsStatus.startsWith('设置保存失败') ? 'assertive' : 'polite'} style={{ fontSize: 'var(--text-xs)', color: settingsStatus.startsWith('设置保存失败') ? 'var(--color-error)' : 'var(--color-text-muted)' }}>
+              {settingsStatus}
+            </div>
+          )}
         </div>
 
         {/* 配置管理 */}
@@ -195,7 +214,7 @@ export default function SettingsModal({ isOpen, onClose, userTemplates = {}, onI
 
           {/* 导入状态提示 */}
           {importStatus && (
-            <div style={{
+            <div role={importStatus.startsWith('❌') ? 'alert' : 'status'} aria-live={importStatus.startsWith('❌') ? 'assertive' : 'polite'} style={{
               marginTop: 'var(--space-sm)',
               fontSize: 'var(--text-xs)',
               padding: '6px 10px',

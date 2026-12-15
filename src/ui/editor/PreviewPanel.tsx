@@ -76,6 +76,8 @@ export default function PreviewPanel({ structure, template, onBlockEdit }: Props
           width: '595px',
           minHeight: '842px',
           background: '#fff',
+          color: '#000',
+          colorScheme: 'light',
           boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
           paddingTop: `${template.page.top}cm`,
           paddingBottom: `${template.page.bottom}cm`,

@@ -1,5 +1,6 @@
 import { MetadataForm } from '../types/document';
 import { TemplateConfig } from '../types/template';
+import { applyTheme, ThemePreference } from './theme';
 
 const CONFIG_VERSION = '1.0';
 const SETTINGS_KEY = 'shihua_app_settings';
@@ -7,7 +8,7 @@ const RECENT_METADATA_KEY = 'shihua_recent_metadata';
 
 export interface AppSettings {
   autoSave?: boolean;
-  theme?: 'light' | 'dark' | 'system';
+  theme?: ThemePreference;
   [key: string]: any;
 }
 
@@ -45,6 +46,7 @@ export function saveSettings(settings: AppSettings): void {
   const existing = getSettings();
   const merged = { ...existing, ...settings };
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
+  if (settings.theme !== undefined) applyTheme(settings.theme);
 }
 
 export function getSetting<T>(key: string, defaultValue: T): T {
@@ -53,13 +55,12 @@ export function getSetting<T>(key: string, defaultValue: T): T {
 }
 
 export function setSetting(key: string, value: any): void {
-  const settings = getSettings();
-  settings[key] = value;
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  saveSettings({ [key]: value });
 }
 
 export function resetSettings(): void {
   localStorage.removeItem(SETTINGS_KEY);
+  applyTheme('system');
 }
 
 // ==========================================
@@ -165,7 +166,7 @@ export function importConfig(file: File, options: ImportOptions = {}): Promise<{
         
         resolve(results);
       } catch (err: any) {
-        reject(new Error('配置文件解析失败：' + err.message));
+        reject(new Error('配置文件导入失败：' + (err instanceof Error ? err.message : String(err))));
       }
     };
     reader.onerror = () => reject(new Error('文件读取失败'));
