@@ -62,14 +62,14 @@
 从 [GitHub Releases](https://github.com/Superhedgehoger/shihuaGW/releases/latest) 下载预构建版本。免安装 ZIP 解压后，Windows 双击 `start.bat`，macOS 双击 `start-macos.command`。单文件 Web 版直接用浏览器打开 HTML。两种下载均可离线使用。
 
 ### 准备环境
-- Node.js (建议 v18.0.0 或更高版本，本测试在 v24.14.1 下通过)
-- npm (v9.0.0 或更高版本)
+- Node.js 22.12.0 或更高版本
+- npm 10.0.0 或更高版本
 
 ### 安装依赖
 克隆本项目仓库并安装依赖包：
 ```bash
 git clone https://github.com/Superhedgehoger/shihuaGW.git
-cd shihua-doc-formatter
+cd shihuaGW
 npm install
 ```
 
@@ -95,18 +95,31 @@ npm run build
 npm run typecheck
 npm test
 npm run test:e2e
+npm run test:cli
 ```
 
 端到端测试会启动本地静态预览，在 Chromium 中验证文本处理、三种模式和 Word 下载，不会上传文档内容。
 
-### 自动化核心
+### Node.js 命令行工具
 
 ```bash
 npm run build:core
 node dist-cli/shihua-core.mjs --help
 ```
 
-该命令生成无 React UI 依赖的单文件 Node.js CLI，可处理 TXT、Markdown 和 DOCX，并输出结构化诊断 JSON 或本地生成的 DOCX，供独立 Skill 等自动化载体复用。
+命令行工具可读取 UTF-8 的 TXT、Markdown 和 DOCX 文件，在本机输出诊断 JSON 或格式化 DOCX。输入和输出都保留在本地。
+
+```bash
+node dist-cli/shihua-core.mjs \
+  --input ./notice.docx \
+  --doc-type 通知 \
+  --standard gb \
+  --metadata ./metadata.json \
+  --output-json ./result.json \
+  --output-docx ./formatted.docx
+```
+
+`metadata.json` 使用 `MetadataForm` 字段名，字段值为字符串。可选字段包括 `fileNumber`、`salutation`、`signoffOrg`、`signoffDate`、`cc`、`meetingNumber`、`drafter`、`dept`、`phone`、`deptReviewer`、`officeReviewer` 和 `approver`。省略 `--output-json` 时，JSON 写入标准输出。`--doc-type` 默认 `报告`，`--mode` 默认 `full`，`--standard` 默认 `qsh`。成功退出码为 `0`，参数、输入文件或导出失败时退出码为 `1`，错误信息写入标准错误。`--help` 显示完整参数说明。
 
 ---
 

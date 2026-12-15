@@ -1,5 +1,5 @@
 import { DocType, MetadataForm } from '../types/document';
-import { getBrowserValue, removeBrowserValue, setBrowserValue } from './browserStorage';
+import { getBrowserValue, removeBrowserValue, updateBrowserValue } from './browserStorage';
 
 const HISTORY_KEY = 'shihua_doc_history';
 const MAX_HISTORY = 20;
@@ -14,6 +14,26 @@ export interface HistoryItem {
   timestamp: string;
 }
 
+function parseHistory(raw: string | null): HistoryItem[] {
+  if (raw === null) return [];
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('本地历史记录格式损坏，已保留原始数据');
+  }
+  if (!Array.isArray(parsed) || parsed.some(item =>
+    !item || typeof item.id !== 'string' || typeof item.title !== 'string' ||
+    typeof item.inputText !== 'string' || typeof item.docType !== 'string' ||
+    typeof item.templateId !== 'string' || typeof item.timestamp !== 'string' ||
+    !item.metadata || typeof item.metadata !== 'object'
+  )) {
+    throw new Error('本地历史记录结构无效，已保留原始数据');
+  }
+  return parsed as HistoryItem[];
+}
+
 export async function addToHistory(doc: {
   title?: string;
   inputText: string;
@@ -23,7 +43,6 @@ export async function addToHistory(doc: {
 }): Promise<HistoryItem | undefined> {
   if (!doc.inputText?.trim()) return undefined;
   
-  const history = await getHistory();
   const title = doc.title || doc.inputText.substring(0, 30) + '...';
   
   const newItem: HistoryItem = {
@@ -36,28 +55,17 @@ export async function addToHistory(doc: {
     timestamp: new Date().toISOString(),
   };
   
-  const existingIndex = history.findIndex(h => h.inputText === doc.inputText);
-  if (existingIndex !== -1) {
-    history.splice(existingIndex, 1);
-  }
-  
-  history.unshift(newItem);
-  
-  if (history.length > MAX_HISTORY) {
-    history.pop();
-  }
-  
-  await setBrowserValue(HISTORY_KEY, JSON.stringify(history));
+  await updateBrowserValue(HISTORY_KEY, raw => {
+    const history = parseHistory(raw).filter(item => item.inputText !== doc.inputText);
+    history.unshift(newItem);
+    if (history.length > MAX_HISTORY) history.length = MAX_HISTORY;
+    return JSON.stringify(history);
+  });
   return newItem;
 }
 
 export async function getHistory(): Promise<HistoryItem[]> {
-  try {
-    const stored = await getBrowserValue(HISTORY_KEY);
-    return stored ? JSON.parse(stored) : [];
-  } catch {
-    return [];
-  }
+  return parseHistory(await getBrowserValue(HISTORY_KEY));
 }
 
 export async function clearHistory(): Promise<void> {
@@ -65,9 +73,12 @@ export async function clearHistory(): Promise<void> {
 }
 
 export async function deleteHistoryItem(id: string): Promise<HistoryItem[]> {
-  const history = (await getHistory()).filter(item => item.id !== id);
-  await setBrowserValue(HISTORY_KEY, JSON.stringify(history));
-  return history;
+  let updated: HistoryItem[] = [];
+  await updateBrowserValue(HISTORY_KEY, raw => {
+    updated = parseHistory(raw).filter(item => item.id !== id);
+    return JSON.stringify(updated);
+  });
+  return updated;
 }
 
 export async function getHistoryItem(id: string): Promise<HistoryItem | undefined> {
