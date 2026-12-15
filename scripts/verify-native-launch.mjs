@@ -121,12 +121,17 @@ if (Test-Path -LiteralPath $state) {
   }
 } else if (process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true') {
   // Hosted runners cannot approve Safari automation or default-app changes.
-  // Route the launcher's open call through the real system opener to test Chrome.
+  // Bash forwards the launcher's absolute open call to the isolated test browser.
   const profile = await mkdtemp(path.join(os.tmpdir(), 'shihua-release-chrome-'));
-  await writeFile(path.join(profile, 'open'), '#!/bin/sh\nexec /usr/bin/open -a "/Applications/Google Chrome.app" "$@"\n', { mode: 0o700 });
+  const openerEnvironment = path.join(profile, 'opener.bash');
+  await writeFile(openerEnvironment, '/usr/bin/open() {\n  command /usr/bin/open -a "/Applications/Google Chrome.app" "$@"\n}\n');
   const browser = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
     '--no-first-run',
     '--no-default-browser-check',
+    '--disable-gpu',
+    '--disable-background-networking',
+    '--use-mock-keychain',
+    '--password-store=basic',
     '--remote-debugging-port=0',
     '--user-data-dir=' + profile,
     'about:blank',
@@ -142,7 +147,7 @@ if (Test-Path -LiteralPath $state) {
       const activePort = await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8');
       return Number(activePort.split('\n')[0]) || null;
     }, '独立 Chrome 调试端口');
-    run(launcherPath, [], { env: { ...process.env, PATH: profile + path.delimiter + process.env.PATH } });
+    run(launcherPath, [], { env: { ...process.env, BASH_ENV: openerEnvironment } });
     const openedTarget = await waitFor(async () => {
       const response = await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(2000) });
       if (!response.ok) return null;
