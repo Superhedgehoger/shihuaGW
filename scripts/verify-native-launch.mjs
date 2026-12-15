@@ -158,7 +158,7 @@ if (Test-Path -LiteralPath $state) {
     if (browserErrors) console.error('独立 Chrome 输出：' + browserErrors.slice(-16000));
     throw error;
   } finally {
-    const stopped = spawnSync('/usr/bin/pkill', ['-KILL', '-f', '--user-data-dir=' + profile], { timeout: 5000 });
+    const stopped = spawnSync('/usr/bin/pkill', ['-KILL', '-f', profile], { timeout: 5000 });
     if (stopped.error || ![0, 1].includes(stopped.status)) {
       throw new Error('无法清理独立 Chrome 测试进程', { cause: stopped.error });
     }
