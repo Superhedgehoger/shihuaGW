@@ -1,5 +1,5 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import os from 'node:os';
@@ -118,6 +118,66 @@ if (Test-Path -LiteralPath $state) {
       throw new Error('恢复测试浏览器环境失败，注册表备份保留于 ' + profile, { cause: error });
     }
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+} else if (process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true') {
+  // Hosted runners cannot approve Safari's AppleScript automation dialog.
+  // A dedicated Chrome profile exposes the opened file without that permission.
+  const originalBrowserId = run('/usr/bin/swift', ['-e', [
+    'import Foundation',
+    'import CoreServices',
+    'if let value = LSCopyDefaultRoleHandlerForContentType("public.html" as CFString, .all) { print(value.takeRetainedValue()) }',
+  ].join('\n')]);
+  if (!originalBrowserId) throw new Error('无法备份系统 HTML 关联');
+  const profile = await mkdtemp(path.join(os.tmpdir(), 'shihua-release-chrome-'));
+  const browser = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--remote-debugging-port=0',
+    '--user-data-dir=' + profile,
+    'about:blank',
+  ], { detached: true, stdio: 'ignore' });
+  try {
+    await new Promise((resolve, reject) => {
+      browser.once('spawn', resolve);
+      browser.once('error', reject);
+    });
+    const port = await waitFor(async () => {
+      const activePort = await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8');
+      return Number(activePort.split('\n')[0]) || null;
+    }, '独立 Chrome 调试端口');
+    run('/usr/bin/swift', ['-e', [
+      'import Foundation',
+      'import CoreServices',
+      'let status = LSSetDefaultRoleHandlerForContentType("public.html" as CFString, .all, "com.google.Chrome" as CFString)',
+      'if status != 0 { fatalError("Cannot configure test HTML association") }',
+    ].join('\n')]);
+    run(launcherPath, []);
+    const openedTarget = await waitFor(async () => {
+      const response = await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(2000) });
+      if (!response.ok) return null;
+      const targets = await response.json();
+      return targets.find(target => target.type === 'page' && target.url.startsWith('file:') &&
+        realpathSync(fileURLToPath(target.url)) === htmlPath) || null;
+    }, htmlPath);
+    console.log('macOS 原生启动脚本已通过系统 HTML 关联在独立 Chrome 中打开目标文件：' + openedTarget.url);
+  } finally {
+    try {
+      run('/usr/bin/swift', ['-e', [
+        'import Foundation',
+        'import CoreServices',
+        'let status = LSSetDefaultRoleHandlerForContentType("public.html" as CFString, .all, ' + JSON.stringify(originalBrowserId) + ' as CFString)',
+        'if status != 0 { fatalError("Cannot restore HTML association") }',
+      ].join('\n')]);
+    } finally {
+      if (browser.pid) {
+        try {
+          process.kill(-browser.pid, 'SIGKILL');
+        } catch (error) {
+          if (error.code !== 'ESRCH') throw error;
+        }
+      }
+      await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    }
   }
 } else if (process.platform === 'darwin') {
   const browserId = run('/usr/bin/swift', ['-e', [
