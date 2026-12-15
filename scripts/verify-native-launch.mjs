@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import os from 'node:os';
@@ -120,22 +120,19 @@ if (Test-Path -LiteralPath $state) {
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 } else if (process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true') {
-  // Hosted runners cannot approve Safari's AppleScript automation dialog.
-  // A dedicated Chrome profile exposes the opened file without that permission.
-  const originalBrowserId = run('/usr/bin/swift', ['-e', [
-    'import Foundation',
-    'import CoreServices',
-    'if let value = LSCopyDefaultRoleHandlerForContentType("public.html" as CFString, .all) { print(value.takeRetainedValue()) }',
-  ].join('\n')]);
-  if (!originalBrowserId) throw new Error('无法备份系统 HTML 关联');
+  // Hosted runners cannot approve Safari automation or default-app changes.
+  // Route the launcher's open call through the real system opener to test Chrome.
   const profile = await mkdtemp(path.join(os.tmpdir(), 'shihua-release-chrome-'));
+  await writeFile(path.join(profile, 'open'), '#!/bin/sh\nexec /usr/bin/open -a "/Applications/Google Chrome.app" "$@"\n', { mode: 0o700 });
   const browser = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
     '--no-first-run',
     '--no-default-browser-check',
     '--remote-debugging-port=0',
     '--user-data-dir=' + profile,
     'about:blank',
-  ], { detached: true, stdio: 'ignore' });
+  ], { detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  let browserErrors = '';
+  browser.stderr.on('data', chunk => { browserErrors = (browserErrors + chunk).slice(-16000); });
   try {
     await new Promise((resolve, reject) => {
       browser.once('spawn', resolve);
@@ -145,13 +142,7 @@ if (Test-Path -LiteralPath $state) {
       const activePort = await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8');
       return Number(activePort.split('\n')[0]) || null;
     }, '独立 Chrome 调试端口');
-    run('/usr/bin/swift', ['-e', [
-      'import Foundation',
-      'import CoreServices',
-      'let status = LSSetDefaultRoleHandlerForContentType("public.html" as CFString, .all, "com.google.Chrome" as CFString)',
-      'if status != 0 { fatalError("Cannot configure test HTML association") }',
-    ].join('\n')]);
-    run(launcherPath, []);
+    run(launcherPath, [], { env: { ...process.env, PATH: profile + path.delimiter + process.env.PATH } });
     const openedTarget = await waitFor(async () => {
       const response = await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(2000) });
       if (!response.ok) return null;
@@ -159,25 +150,19 @@ if (Test-Path -LiteralPath $state) {
       return targets.find(target => target.type === 'page' && target.url.startsWith('file:') &&
         realpathSync(fileURLToPath(target.url)) === htmlPath) || null;
     }, htmlPath);
-    console.log('macOS 原生启动脚本已通过系统 HTML 关联在独立 Chrome 中打开目标文件：' + openedTarget.url);
+    console.log('macOS 原生启动脚本已通过系统 open 在独立 Chrome 中打开目标文件：' + openedTarget.url);
+  } catch (error) {
+    if (browserErrors) console.error('独立 Chrome 输出：' + browserErrors);
+    throw error;
   } finally {
-    try {
-      run('/usr/bin/swift', ['-e', [
-        'import Foundation',
-        'import CoreServices',
-        'let status = LSSetDefaultRoleHandlerForContentType("public.html" as CFString, .all, ' + JSON.stringify(originalBrowserId) + ' as CFString)',
-        'if status != 0 { fatalError("Cannot restore HTML association") }',
-      ].join('\n')]);
-    } finally {
-      if (browser.pid) {
-        try {
-          process.kill(-browser.pid, 'SIGKILL');
-        } catch (error) {
-          if (error.code !== 'ESRCH') throw error;
-        }
+    if (browser.pid) {
+      try {
+        process.kill(-browser.pid, 'SIGKILL');
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
       }
-      await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 } else if (process.platform === 'darwin') {
   const browserId = run('/usr/bin/swift', ['-e', [
