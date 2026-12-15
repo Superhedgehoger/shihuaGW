@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -124,25 +124,22 @@ if (Test-Path -LiteralPath $state) {
   // Bash forwards the launcher's absolute open call to the isolated test browser.
   const profile = await mkdtemp(path.join(os.tmpdir(), 'shihua-release-chrome-'));
   const openerEnvironment = path.join(profile, 'opener.bash');
+  const browserLog = path.join(profile, 'chrome.log');
   await writeFile(openerEnvironment, '/usr/bin/open() {\n  command /usr/bin/open -a "/Applications/Google Chrome.app" "$@"\n}\n');
-  const browser = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-gpu',
-    '--disable-background-networking',
-    '--use-mock-keychain',
-    '--password-store=basic',
-    '--remote-debugging-port=0',
-    '--user-data-dir=' + profile,
-    'about:blank',
-  ], { detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
-  let browserErrors = '';
-  browser.stderr.on('data', chunk => { browserErrors = (browserErrors + chunk).slice(-16000); });
   try {
-    await new Promise((resolve, reject) => {
-      browser.once('spawn', resolve);
-      browser.once('error', reject);
-    });
+    // LaunchServices must register this instance before the launcher sends files.
+    run('/usr/bin/open', [
+      '-n', '-a', '/Applications/Google Chrome.app', '--stderr', browserLog, '--args',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-gpu',
+      '--disable-background-networking',
+      '--use-mock-keychain',
+      '--password-store=basic',
+      '--remote-debugging-port=0',
+      '--user-data-dir=' + profile,
+      'about:blank',
+    ]);
     const port = await waitFor(async () => {
       const activePort = await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8');
       return Number(activePort.split('\n')[0]) || null;
@@ -157,15 +154,13 @@ if (Test-Path -LiteralPath $state) {
     }, htmlPath);
     console.log('macOS 原生启动脚本已通过系统 open 在独立 Chrome 中打开目标文件：' + openedTarget.url);
   } catch (error) {
-    if (browserErrors) console.error('独立 Chrome 输出：' + browserErrors);
+    const browserErrors = await readFile(browserLog, 'utf8').catch(() => '');
+    if (browserErrors) console.error('独立 Chrome 输出：' + browserErrors.slice(-16000));
     throw error;
   } finally {
-    if (browser.pid) {
-      try {
-        process.kill(-browser.pid, 'SIGKILL');
-      } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
-      }
+    const stopped = spawnSync('/usr/bin/pkill', ['-KILL', '-f', '--user-data-dir=' + profile], { timeout: 5000 });
+    if (stopped.error || ![0, 1].includes(stopped.status)) {
+      throw new Error('无法清理独立 Chrome 测试进程', { cause: stopped.error });
     }
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
