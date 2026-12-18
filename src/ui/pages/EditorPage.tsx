@@ -23,6 +23,7 @@ import styles from './EditorPage.module.css';
 export default function EditorPage() {
   const {
     state,
+    historyError,
     setRawText,
     setDocType,
     setProcessMode,
@@ -146,6 +147,12 @@ export default function EditorPage() {
               onChange={(patch) => updateMetadata(patch, resolveRulesStandard(activeTemplate))}
             />
           </div>
+
+          {historyError && (
+            <div role="alert" style={{ padding: 'var(--space-sm) var(--space-md)', color: 'var(--color-error)', fontSize: 'var(--text-sm)' }}>
+              {historyError}
+            </div>
+          )}
 
           {/* 操作按钮 */}
           <div style={{ padding: 'var(--space-md)', borderTop: '1px solid var(--color-border)', display: 'flex', gap: 'var(--space-sm)', flexShrink: 0 }}>

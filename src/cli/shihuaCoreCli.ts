@@ -15,6 +15,9 @@ const DOC_TYPES: DocType[] = [
 ];
 const MODES: ProcessMode[] = ['full', 'diagnose', 'quickfix'];
 const STANDARDS: RulesStandard[] = ['qsh', 'gb'];
+const VALUE_OPTIONS = new Set([
+  'input', 'doc-type', 'mode', 'standard', 'metadata', 'output-json', 'output-docx',
+]);
 
 const EMPTY_METADATA: MetadataForm = {
   fileNumber: '', salutation: '', signoffOrg: '', signoffDate: '', cc: '',
@@ -26,14 +29,18 @@ function parseArguments(argv: string[]): Record<string, string | boolean> {
   const args: Record<string, string | boolean> = {};
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index];
-    if (!token.startsWith('--')) continue;
+    if (!token.startsWith('--')) throw new Error(`Unexpected argument: ${token}`);
     const key = token.slice(2);
-    const next = argv[index + 1];
-    if (!next || next.startsWith('--')) args[key] = true;
-    else {
-      args[key] = next;
-      index++;
+    if (key === 'help') {
+      args.help = true;
+      continue;
     }
+    if (!VALUE_OPTIONS.has(key)) throw new Error(`Unknown option: --${key}`);
+    if (args[key] !== undefined) throw new Error(`Option --${key} can only be used once`);
+    const next = argv[index + 1];
+    if (!next || next.startsWith('--')) throw new Error(`Option --${key} requires a value`);
+    args[key] = next;
+    index++;
   }
   return args;
 }
@@ -51,13 +58,34 @@ function usage(): string {
 }
 
 async function loadRawText(path: string): Promise<string> {
-  if (extname(path).toLowerCase() === '.docx') {
+  const extension = extname(path).toLowerCase();
+  if (extension === '.docx') {
     const buffer = await readFile(path);
     const arrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
     const result = await mammoth.extractRawText({ arrayBuffer });
     return result.value;
   }
+  if (!['.txt', '.md', '.markdown'].includes(extension)) {
+    throw new Error('Input must be a .txt, .md, .markdown, or .docx file');
+  }
   return await readFile(path, 'utf8');
+}
+
+async function loadMetadata(path: string): Promise<Partial<MetadataForm>> {
+  const parsed: unknown = JSON.parse(await readFile(path, 'utf8'));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Metadata must be a JSON object');
+  }
+
+  const metadata: Partial<MetadataForm> = {};
+  for (const key of Object.keys(EMPTY_METADATA) as Array<keyof MetadataForm>) {
+    const value = (parsed as Record<string, unknown>)[key];
+    if (value !== undefined && typeof value !== 'string') {
+      throw new Error(`Metadata field ${key} must be a string`);
+    }
+    if (typeof value === 'string') metadata[key] = value;
+  }
+  return metadata;
 }
 
 function requireChoice<T extends string>(value: unknown, allowed: readonly T[], label: string): T {
@@ -87,7 +115,7 @@ async function main(): Promise<void> {
 
   const rawText = await loadRawText(args.input);
   const metadata = typeof args.metadata === 'string'
-    ? { ...EMPTY_METADATA, ...JSON.parse(await readFile(args.metadata, 'utf8')) as Partial<MetadataForm> }
+    ? { ...EMPTY_METADATA, ...await loadMetadata(args.metadata) }
     : EMPTY_METADATA;
   const result = processDocumentCore({ rawText, docType, processMode, metadata, rulesStandard });
   const json = `${JSON.stringify(result, null, 2)}\n`;

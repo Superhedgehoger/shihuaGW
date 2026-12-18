@@ -10,12 +10,16 @@ interface HistoryPanelProps {
 export default function HistoryPanel({ isOpen, onClose, onSelect }: HistoryPanelProps) {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [filter, setFilter] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     if (isOpen) {
+      setError(null);
       void getHistory().then(items => {
         if (!cancelled) setHistory(items);
+      }).catch(cause => {
+        if (!cancelled) setError('历史记录读取失败。' + (cause instanceof Error ? cause.message : String(cause)));
       });
     }
     return () => { cancelled = true; };
@@ -23,14 +27,24 @@ export default function HistoryPanel({ isOpen, onClose, onSelect }: HistoryPanel
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const updated = await deleteHistoryItem(id);
-    setHistory(updated);
+    try {
+      const updated = await deleteHistoryItem(id);
+      setHistory(updated);
+      setError(null);
+    } catch (cause) {
+      setError('历史记录删除失败。' + (cause instanceof Error ? cause.message : String(cause)));
+    }
   };
 
   const handleClear = async () => {
     if (window.confirm('确定清空所有历史记录？')) {
-      await clearHistory();
-      setHistory([]);
+      try {
+        await clearHistory();
+        setHistory([]);
+        setError(null);
+      } catch (cause) {
+        setError('历史记录清空失败。' + (cause instanceof Error ? cause.message : String(cause)));
+      }
     }
   };
 
@@ -91,6 +105,8 @@ export default function HistoryPanel({ isOpen, onClose, onSelect }: HistoryPanel
           )}
         </div>
 
+        {error && <div role="alert" style={{ padding: 'var(--space-md)', color: 'var(--color-error)' }}>{error}</div>}
+
         {/* Content */}
         <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--space-lg)' }}>
           {filteredHistory.length === 0 ? (
@@ -100,7 +116,7 @@ export default function HistoryPanel({ isOpen, onClose, onSelect }: HistoryPanel
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                 </svg>
               </div>
-              <p style={{ fontWeight: 500, color: 'var(--color-text-secondary)' }}>{filter ? '未找到匹配的记录' : '暂无历史记录'}</p>
+              <p style={{ fontWeight: 500, color: 'var(--color-text-secondary)' }}>{filter ? '未找到匹配的记录' : error ? '历史记录暂不可用' : '暂无历史记录'}</p>
               {!filter && <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-muted)', marginTop: '4px' }}>处理过的文档会自动保存到此处</p>}
             </div>
           ) : (

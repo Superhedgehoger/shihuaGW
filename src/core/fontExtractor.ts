@@ -36,11 +36,10 @@ function parseStylesFonts(xml: string): Record<string, FontInfo> {
   const map: Record<string, FontInfo> = {};
   const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
-  doc.querySelectorAll('style').forEach(style => {
+  Array.from(doc.getElementsByTagNameNS(W, 'style')).forEach(style => {
     const styleId = style.getAttributeNS(W, 'styleId') 
                  ?? style.getAttribute('w:styleId') ?? '';
-    const rFonts = style.querySelector('rFonts') 
-               ?? style.querySelector('[local-name="rFonts"]');
+    const rFonts = style.getElementsByTagNameNS(W, 'rFonts')[0];
     if (rFonts && styleId) {
       map[styleId] = {
         eastAsia: rFonts.getAttributeNS(W, 'eastAsia') 
@@ -63,8 +62,8 @@ function parseDocumentFonts(xml: string, stylesFontMap: Record<string, FontInfo>
   const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   const result: FontMapItem[] = [];
 
-  const paragraphs = doc.querySelectorAll('[local-name="p"]');
-  paragraphs.forEach(p => {
+  const paragraphs = doc.getElementsByTagNameNS(W, 'p');
+  Array.from(paragraphs).forEach(p => {
     // 过滤掉完全空白的段落，以匹配 mammoth 的行为
     // 为简单起见，按 PRD 要求：“在 fontExtractor.js 的输出中，同步跳过全空文本段落”
     const textContent = p.textContent || '';
@@ -73,16 +72,16 @@ function parseDocumentFonts(xml: string, stylesFontMap: Record<string, FontInfo>
     }
 
     // 取段落样式
-    const pStyleEl = p.querySelector('[local-name="pStyle"]');
+    const pStyleEl = p.getElementsByTagNameNS(W, 'pStyle')[0];
     const pStyleId = pStyleEl?.getAttributeNS(W, 'val') 
                   ?? pStyleEl?.getAttribute('w:val') ?? '';
     const styleFont = stylesFontMap[pStyleId] ?? { eastAsia: '', ascii: '' };
 
     // 取第一个有字体信息的 run
     let runFont: FontInfo = { eastAsia: '', ascii: '', source: 'style' };
-    const runs = p.querySelectorAll('[local-name="r"]');
+    const runs = p.getElementsByTagNameNS(W, 'r');
     for (const run of Array.from(runs)) {
-      const rFonts = run.querySelector('[local-name="rFonts"]');
+      const rFonts = run.getElementsByTagNameNS(W, 'rFonts')[0];
       if (rFonts) {
         const ea = rFonts.getAttributeNS(W, 'eastAsia') 
                 ?? rFonts.getAttribute('w:eastAsia') ?? '';

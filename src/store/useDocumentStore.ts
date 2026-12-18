@@ -33,6 +33,7 @@ export function useDocumentStore() {
     activeTemplate: null,
   });
 
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [importedFonts, setImportedFonts] = useState<FontMapItem[]>([]);
 
   // NOTE: 用 ref 存储最新 state，让 processDocument 始终访问最新值，
@@ -82,6 +83,7 @@ export function useDocumentStore() {
     const { rawText, docType, processMode, metadata } = stateRef.current;
     if (!rawText.trim()) return;
 
+    setHistoryError(null);
     setState(prev => ({ ...prev, isProcessing: true }));
     try {
       const {
@@ -111,15 +113,22 @@ export function useDocumentStore() {
 
       // 如果开启了自动保存，则存入历史记录
       if (getSetting('autoSave', true)) {
-        await addToHistory({
-          inputText: rawText,
-          docType,
-          templateId: activeTemplateId,
-          metadata: newMetadata,
-          title: structure.title || rawText.substring(0, 30),
-        });
-        // NOTE: 同时将当前元数据写入最近元数据库，供配置导出使用
-        addRecentMetadata(newMetadata);
+        try {
+          await addToHistory({
+            inputText: rawText,
+            docType,
+            templateId: activeTemplateId,
+            metadata: newMetadata,
+            title: structure.title || rawText.substring(0, 30),
+          });
+          try {
+            addRecentMetadata(newMetadata);
+          } catch (error) {
+            setHistoryError('历史记录已保存，最近元数据保存失败。' + (error instanceof Error ? error.message : String(error)));
+          }
+        } catch (error) {
+          setHistoryError('历史记录保存失败，本次处理尚未存入历史。' + (error instanceof Error ? error.message : String(error)));
+        }
       }
     } catch (error) {
       console.error('文档解析失败', error);
@@ -152,6 +161,7 @@ export function useDocumentStore() {
 
   return {
     state,
+    historyError,
     setRawText,
     setDocType,
     setProcessMode,

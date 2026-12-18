@@ -1,0 +1,81 @@
+name: Verify portable package
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: GitHub-hosted runner label
+        required: true
+        type: string
+      release-tag:
+        description: Version tag used by the package filenames
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-package
+          path: release-dist/
+      - name: Extract on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP '发布 验证/shihuaGW Web'
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          Expand-Archive -LiteralPath "release-dist/shihuaGW-Web-$env:RELEASE_TAG-portable.zip" -DestinationPath $destination -Force
+          Add-Content -Path $env:GITHUB_ENV -Value "SHIHUA_RELEASE_EXTRACTED=$destination"
+      - name: Extract on macOS and Linux
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: |
+          destination="$RUNNER_TEMP/发布 验证/shihuaGW Web"
+          mkdir -p "$destination"
+          unzip -q "release-dist/shihuaGW-Web-${RELEASE_TAG}-portable.zip" -d "$destination"
+          echo "SHIHUA_RELEASE_EXTRACTED=$destination" >> "$GITHUB_ENV"
+      - name: Verify archive contents and platform metadata
+        env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: node scripts/verify-portable-release.mjs "release-dist/shihuaGW-Web-$env:RELEASE_TAG-portable.zip" "$env:SHIHUA_RELEASE_EXTRACTED" "release-dist/shihuaGW-Web-$env:RELEASE_TAG-standalone.html"
+        if: runner.os == 'Windows'
+        shell: pwsh
+      - name: Verify archive contents and platform metadata
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: node scripts/verify-portable-release.mjs "release-dist/shihuaGW-Web-${RELEASE_TAG}-portable.zip" "$SHIHUA_RELEASE_EXTRACTED" "release-dist/shihuaGW-Web-${RELEASE_TAG}-standalone.html"
+      - name: Verify native launch script
+        timeout-minutes: 2
+        if: runner.os == 'Windows' || runner.os == 'macOS'
+        env:
+          SHIHUA_RELEASE_EXTRACTED: ${{ runner.temp }}/发布 验证/shihuaGW Web
+        shell: bash
+        run: node scripts/verify-native-launch.mjs "$SHIHUA_RELEASE_EXTRACTED"
+      - name: Install Playwright Chromium
+        if: runner.os == 'Linux'
+        run: npx playwright install --with-deps chromium
+      - name: Install Playwright Chromium
+        if: runner.os != 'Linux'
+        run: npx playwright install chromium
+      - name: Test extracted standalone HTML offline
+        env:
+          SHIHUA_E2E_HTML: ${{ runner.temp }}/发布 验证/shihuaGW Web/shihuaGW.html
+        run: npx playwright test

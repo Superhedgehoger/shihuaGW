@@ -4,7 +4,7 @@
   left: 0;
   right: 0;
   height: var(--header-height);
-  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-light) 100%);
+  background: linear-gradient(135deg, var(--color-header-start) 0%, var(--color-header-end) 100%);
   box-shadow: 0 2px 12px rgba(26, 32, 53, 0.25);
   z-index: 100;
 }

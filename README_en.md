@@ -55,14 +55,14 @@ By shifting all VBA layout logic directly to the front-end browser sandbox, this
 Download a prebuilt version from [GitHub Releases](https://github.com/Superhedgehoger/shihuaGW/releases/latest). Extract the portable ZIP and double-click `start.bat` on Windows or `start-macos.command` on macOS. Open the standalone HTML directly in your browser. Both downloads work offline.
 
 ### Prerequisites
-- Node.js (v18.0.0 or higher recommended, tested on v24.14.1)
-- npm (v9.0.0 or higher)
+- Node.js 22.12.0 or higher
+- npm 10.0.0 or higher
 
 ### Installation
 Clone the repository and install all developer dependencies locally:
 ```bash
 git clone https://github.com/Superhedgehoger/shihuaGW.git
-cd shihua-doc-formatter
+cd shihuaGW
 npm install
 ```
 
@@ -79,6 +79,27 @@ Compile and bundle the application into a optimized, lightweight, single-page st
 npm run build
 ```
 The compiled SPA is located in the `dist/` directory, ready to be hosted on any static file server or intranet web server.
+
+Run `npm run release:package` to generate the portable ZIP and standalone HTML in `release-dist/`. GitHub Actions validates release packages before uploading them to a published Release.
+
+### Validation and CLI
+
+```bash
+npm run typecheck
+npm test
+npm run test:e2e
+npm run test:cli
+```
+
+Build the command line tool and process UTF-8 TXT, Markdown, or DOCX files locally.
+
+```bash
+npm run build:core
+node dist-cli/shihua-core.mjs --input ./notice.txt --doc-type 通知 --standard gb --output-json ./result.json --output-docx ./formatted.docx
+node dist-cli/shihua-core.mjs --input ./notice.docx --mode diagnose
+```
+
+Omitting `--output-json` writes JSON to stdout. Optional `--metadata ./metadata.json` accepts a JSON object with string values for the MetadataForm fields. Defaults are `--doc-type 报告`, `--mode full`, and `--standard qsh`. Successful processing and `--help` exit with code 0. Invalid arguments, input errors, and export failures exit with code 1 and write a message to stderr. The JSON contains `structure`, `metadata`, `diagnosticReport`, `validationResults`, and `fontReport`. Callers can inspect diagnostics to enforce their document validation requirements.
 
 ---
 
