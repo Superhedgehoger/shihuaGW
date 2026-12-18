@@ -127,9 +127,11 @@ if (Test-Path -LiteralPath $state) {
   const browserLog = path.join(profile, 'chrome.log');
   await writeFile(openerEnvironment, '/usr/bin/open() {\n  command /usr/bin/open -a "/Applications/Google Chrome.app" "$@"\n}\n');
   try {
-    // LaunchServices must register this instance before the launcher sends files.
+    // Register Chrome with LaunchServices before sending it the file. Direct its
+    // output away from spawnSync's pipes so they can close while Chrome stays open.
     run('/usr/bin/open', [
-      '-n', '-a', '/Applications/Google Chrome.app', '--stderr', browserLog, '--args',
+      '-g', '-n', '-a', '/Applications/Google Chrome.app',
+      '--stdout', '/dev/null', '--stderr', browserLog, '--args',
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-gpu',
