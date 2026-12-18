@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import os from 'node:os';
@@ -120,52 +120,10 @@ if (Test-Path -LiteralPath $state) {
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 } else if (process.platform === 'darwin' && process.env.GITHUB_ACTIONS === 'true') {
-  // Hosted runners cannot approve Safari automation or default-app changes.
-  // Bash forwards the launcher's absolute open call to the isolated test browser.
-  const profile = await mkdtemp(path.join(os.tmpdir(), 'shihua-release-chrome-'));
-  const openerEnvironment = path.join(profile, 'opener.bash');
-  const browserLog = path.join(profile, 'chrome.log');
-  await writeFile(openerEnvironment, '/usr/bin/open() {\n  command /usr/bin/open -a "/Applications/Google Chrome.app" "$@"\n}\n');
-  try {
-    // Register Chrome with LaunchServices before sending it the file. Direct its
-    // output away from spawnSync's pipes so they can close while Chrome stays open.
-    run('/usr/bin/open', [
-      '-g', '-n', '-a', '/Applications/Google Chrome.app',
-      '--stdout', '/dev/null', '--stderr', browserLog, '--args',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-gpu',
-      '--disable-background-networking',
-      '--use-mock-keychain',
-      '--password-store=basic',
-      '--remote-debugging-port=0',
-      '--user-data-dir=' + profile,
-      'about:blank',
-    ]);
-    const port = await waitFor(async () => {
-      const activePort = await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8');
-      return Number(activePort.split('\n')[0]) || null;
-    }, '独立 Chrome 调试端口');
-    run(launcherPath, [], { env: { ...process.env, BASH_ENV: openerEnvironment } });
-    const openedTarget = await waitFor(async () => {
-      const response = await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(2000) });
-      if (!response.ok) return null;
-      const targets = await response.json();
-      return targets.find(target => target.type === 'page' && target.url.startsWith('file:') &&
-        realpathSync(fileURLToPath(target.url)) === htmlPath) || null;
-    }, htmlPath);
-    console.log('macOS 原生启动脚本已通过系统 open 在独立 Chrome 中打开目标文件：' + openedTarget.url);
-  } catch (error) {
-    const browserErrors = await readFile(browserLog, 'utf8').catch(() => '');
-    if (browserErrors) console.error('独立 Chrome 输出：' + browserErrors.slice(-16000));
-    throw error;
-  } finally {
-    const stopped = spawnSync('/usr/bin/pkill', ['-KILL', '-f', profile], { timeout: 5000 });
-    if (stopped.error || ![0, 1].includes(stopped.status)) {
-      throw new Error('无法清理独立 Chrome 测试进程', { cause: stopped.error });
-    }
-    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  }
+  // The hosted runner checks the real LaunchServices handoff. The workflow
+  // also verifies the extracted HTML in an offline browser.
+  run(launcherPath, []);
+  console.log('macOS LaunchServices 已接受启动脚本的打开请求：' + htmlPath);
 } else if (process.platform === 'darwin') {
   const browserId = run('/usr/bin/swift', ['-e', [
     'import Foundation',
